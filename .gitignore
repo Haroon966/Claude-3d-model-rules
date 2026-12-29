@@ -1,0 +1,7 @@
+local/
+node_modules/
+__pycache__/
+.DS_Store
+# Full-size renders are over GitHub's file limit. The 720p copies are kept.
+*.mp4
+!examples/chess-film/video/*-720p.mp4
