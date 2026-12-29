@@ -1,0 +1,21 @@
+// Material keys used by the set, mapped to the shared library with the overrides big surfaces need.
+export const KEYS = {
+  table: { name: 'oakTable', mode: 'table', scale: 0.62, fine: 3.1, rings: 5.2, ringMix: 0.4, bump: 0.36, toneVar: 0.2, roughVar: 0.45, rough: 0.5, color: 0x6a4a31, color2: 0x382418 },
+  chart: { name: 'parchment', mode: 'table', atlas: 'charts', side: 2 },
+  timber: { name: 'darkTimber', color: 0x7a5638, color2: 0x3d2718, scale: 0.14, rings: 1.3, bump: 0.7, rough: 0.68 },
+  wood: { name: 'darkTimber', color: 0x7a5638, color2: 0x4a3020, scale: 0.5, rings: 6, bump: 0.4, rough: 0.42, ringMix: 0.4 },
+  book: { name: 'bookRed', color: 0x8c8c8c, cavity: 0x140c08, edge: 0xa08060, edgeMix: 0.4, scale: 0.55, side: 2 },
+  pages: { name: 'pageEdges', scale: 0.9, side: 2 },
+  parchment: { name: 'parchment', atlas: 'charts', side: 2 },
+  globe: { name: 'parchment', atlas: 'world', rough: 0.42, bump: 0.15, toneVar: 0.25 },
+  brass: { name: 'brassAged' }, iron: { name: 'iron', scale: 0.9 },
+  plaster: { name: 'plaster', scale: 0.1, bump: 0.8, toneVar: 0.2 }, stone: { name: 'plaster', scale: 0.16, bump: 1.1, rough: 0.9, cavity: 0x1c130c, cavityMix: 0.6 },
+  cloth: { name: 'clothRed', color: 0x808080, cavity: 0x100808, scale: 0.6, bump: 0.5, toneVar: 0.4, side: 2 },
+  rope: { name: 'rope' }, porcelain: { name: 'porcelain', scale: 0.4 }, wax: { name: 'wax', emissive: 1.6 },
+  ink: { name: 'eyeDark', rough: 0.3 },
+  glass: { name: 'glass', noShadow: true, side: 2, color: 0x050606, opacity: 1, additive: true },
+  shade: { name: 'porcelain', color: 0xffe2b8, noShadow: true, emissive: 0.8 },
+  ember: { name: 'rope', color: 0xff7a30, detail: 'stone', scale: 0.6, toneVar: 1.4, noShadow: true, emissive: 4 },
+  flame: { basic: true, name: 'wax', color: 0xffa040, power: 3.2, noShadow: true },
+  fire: { basic: true, name: 'wax', color: 0xff6a1c, power: 1.6, noShadow: true, additive: true },
+};
