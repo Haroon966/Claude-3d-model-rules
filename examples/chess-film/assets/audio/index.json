@@ -1,0 +1,361 @@
+{
+ "film": {
+  "file": "film.m4a",
+  "length": 144.8
+ },
+ "game": {
+  "file": "game.m4a",
+  "length": 32
+ },
+ "pieces": {
+  "king-hearth": {
+   "file": "king-hearth.m4a",
+   "actions": {
+    "idle": [
+     0.1,
+     4.6
+    ],
+    "look": [
+     4.9,
+     5.1
+    ],
+    "move": [
+     10.2,
+     3.2
+    ],
+    "attack": [
+     13.6,
+     5.224
+    ],
+    "captured": [
+     19.024,
+     6.2
+    ],
+    "celebrate": [
+     25.424,
+     4.8
+    ]
+   }
+  },
+  "king-tide": {
+   "file": "king-tide.m4a",
+   "actions": {
+    "idle": [
+     0.1,
+     4.6
+    ],
+    "look": [
+     4.9,
+     5.1
+    ],
+    "move": [
+     10.2,
+     3.2
+    ],
+    "attack": [
+     13.6,
+     5.224
+    ],
+    "captured": [
+     19.024,
+     6.2
+    ],
+    "celebrate": [
+     25.424,
+     4.8
+    ]
+   }
+  },
+  "queen-hearth": {
+   "file": "queen-hearth.m4a",
+   "actions": {
+    "idle": [
+     0.1,
+     4.6
+    ],
+    "look": [
+     4.9,
+     5.1
+    ],
+    "move": [
+     10.2,
+     2.2877
+    ],
+    "attack": [
+     12.6877,
+     4.382
+    ],
+    "captured": [
+     17.2697,
+     5.5
+    ],
+    "celebrate": [
+     22.9697,
+     3.4
+    ]
+   }
+  },
+  "queen-tide": {
+   "file": "queen-tide.m4a",
+   "actions": {
+    "idle": [
+     0.1,
+     4.6
+    ],
+    "look": [
+     4.9,
+     5.1
+    ],
+    "move": [
+     10.2,
+     2.2877
+    ],
+    "attack": [
+     12.6877,
+     4.382
+    ],
+    "captured": [
+     17.2697,
+     5.5
+    ],
+    "celebrate": [
+     22.9697,
+     3.4
+    ]
+   }
+  },
+  "bishop-hearth": {
+   "file": "bishop-hearth.m4a",
+   "actions": {
+    "idle": [
+     0.1,
+     4.6
+    ],
+    "look": [
+     4.9,
+     5.1
+    ],
+    "move": [
+     10.2,
+     2.5308
+    ],
+    "attack": [
+     12.9308,
+     4.434
+    ],
+    "captured": [
+     17.5648,
+     5.1
+    ],
+    "celebrate": [
+     22.8648,
+     3.4
+    ]
+   }
+  },
+  "bishop-tide": {
+   "file": "bishop-tide.m4a",
+   "actions": {
+    "idle": [
+     0.1,
+     4.6
+    ],
+    "look": [
+     4.9,
+     5.1
+    ],
+    "move": [
+     10.2,
+     2.5308
+    ],
+    "attack": [
+     12.9308,
+     4.434
+    ],
+    "captured": [
+     17.5648,
+     5.1
+    ],
+    "celebrate": [
+     22.8648,
+     3.4
+    ]
+   }
+  },
+  "knight-hearth": {
+   "file": "knight-hearth.m4a",
+   "actions": {
+    "idle": [
+     0.1,
+     4.6
+    ],
+    "look": [
+     4.9,
+     5.1
+    ],
+    "move": [
+     10.2,
+     2.663
+    ],
+    "attack": [
+     13.063,
+     4.5
+    ],
+    "captured": [
+     17.763,
+     5.5
+    ],
+    "celebrate": [
+     23.463,
+     3.4
+    ]
+   }
+  },
+  "knight-tide": {
+   "file": "knight-tide.m4a",
+   "actions": {
+    "idle": [
+     0.1,
+     4.6
+    ],
+    "look": [
+     4.9,
+     5.1
+    ],
+    "move": [
+     10.2,
+     2.663
+    ],
+    "attack": [
+     13.063,
+     4.5
+    ],
+    "captured": [
+     17.763,
+     5.5
+    ],
+    "celebrate": [
+     23.463,
+     3.4
+    ]
+   }
+  },
+  "rook-hearth": {
+   "file": "rook-hearth.m4a",
+   "actions": {
+    "idle": [
+     0.1,
+     4.6
+    ],
+    "look": [
+     4.9,
+     5.1
+    ],
+    "move": [
+     10.2,
+     4.3
+    ],
+    "attack": [
+     14.7,
+     5.28
+    ],
+    "captured": [
+     20.18,
+     6.6
+    ],
+    "celebrate": [
+     26.98,
+     4.2
+    ]
+   }
+  },
+  "rook-tide": {
+   "file": "rook-tide.m4a",
+   "actions": {
+    "idle": [
+     0.1,
+     4.6
+    ],
+    "look": [
+     4.9,
+     5.1
+    ],
+    "move": [
+     10.2,
+     4.3
+    ],
+    "attack": [
+     14.7,
+     5.28
+    ],
+    "captured": [
+     20.18,
+     6.6
+    ],
+    "celebrate": [
+     26.98,
+     4.2
+    ]
+   }
+  },
+  "pawn-hearth": {
+   "file": "pawn-hearth.m4a",
+   "actions": {
+    "idle": [
+     0.1,
+     4.6
+    ],
+    "look": [
+     4.9,
+     5.1
+    ],
+    "move": [
+     10.2,
+     2.12
+    ],
+    "attack": [
+     12.52,
+     4.335
+    ],
+    "captured": [
+     17.055,
+     5.05
+    ],
+    "celebrate": [
+     22.305,
+     3.1
+    ]
+   }
+  },
+  "pawn-tide": {
+   "file": "pawn-tide.m4a",
+   "actions": {
+    "idle": [
+     0.1,
+     4.6
+    ],
+    "look": [
+     4.9,
+     5.1
+    ],
+    "move": [
+     10.2,
+     2.12
+    ],
+    "attack": [
+     12.52,
+     4.335
+    ],
+    "captured": [
+     17.055,
+     5.05
+    ],
+    "celebrate": [
+     22.305,
+     3.1
+    ]
+   }
+  }
+ },
+ "version": "5f35d247e2"
+}
