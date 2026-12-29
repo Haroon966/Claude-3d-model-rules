@@ -1,0 +1,20 @@
+// node tools/sculpt/test.mjs : checks the kit on shapes with known answers.
+import assert from 'node:assert/strict';
+import { sphere, box, roundCone, sweep, lathe, extrude, torus, ellipsoid, surfaceNets, simplify, noise3 } from './index.mjs';
+import { normals } from './mesh.mjs';
+const vol = (m) => { let v = 0; for (let i = 0; i < m.idx.length; i += 3) { const [a, b, c] = [0, 1, 2].map((k) => m.p.subarray(m.idx[i + k] * 3, m.idx[i + k] * 3 + 3)); v += (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6; } return v; };
+const open = (m) => { const e = new Map(); for (let i = 0; i < m.idx.length; i += 3) for (let k = 0; k < 3; k++) { const a = m.idx[i + k], b = m.idx[i + (k + 1) % 3], q = a < b ? `${a},${b}` : `${b},${a}`; e.set(q, (e.get(q) ?? 0) + (a < b ? 1 : -1)); } return [...e.values()].filter((v) => v).length; };
+const check = (n, s, want, tol = 0.02, res = 0.02) => { const m = surfaceNets(s, { res }), v = vol(m), l = simplify(m, 1200), w = vol(l); assert.equal(open(m), 0, `${n}: watertight`); assert.equal(open(l), 0, `${n}: watertight after simplify`); assert.ok(Math.abs(v / want - 1) < tol, `${n}: volume ${v} want ${want}`); assert.ok(Math.abs(w / want - 1) < tol * 1.5, `${n}: simplified volume ${w}`); assert.ok(l.idx.length / 3 <= 1200); console.log(`ok ${n}  ${m.idx.length / 3} -> ${l.idx.length / 3} tris, volume error ${((v / want - 1) * 100).toFixed(2)}% / ${((w / want - 1) * 100).toFixed(2)}%`); };
+const P = Math.PI;
+check('sphere', sphere(0.5), 4 / 3 * P * 0.125);
+check('moved, rotated box', box(0.6, 0.4, 0.8, 0.001).rot(0.3, 0.5, 0.2).at(1, 2, 3), 0.192);
+check('torus', torus(0.4, 0.1), 2 * P * P * 0.4 * 0.01);
+check('capsule', roundCone([0, 0, 0], [0, 1, 0], 0.2, 0.2), P * 0.04 + 4 / 3 * P * 0.008);
+check('lathe cone', lathe([[0, 0], [0.5, 0], [0, 1]]), P * 0.25 / 3, 0.03);
+check('extrude', extrude([[0, 0], [1, 0], [1, 1], [0, 1]], 0.3, 0.001), 0.3);
+check('sweep', sweep([[0, 0, 0], [0, 0.5, 0], [0, 1, 0]], { r: 0.15 }), P * 0.0225 + 4 / 3 * P * 0.003375);
+check('ribbon', sweep([[0, 0, 0], [0, 1, 0]], { r: 0.2, flat: 0.5, up: [0, 0, 1] }), P * 0.02 + 4 / 3 * P * 0.2 * 0.2 * 0.1);
+check('cut', sphere(0.5).cut(box(2, 1, 2, 0.001).at(0, 0.5, 0)), 2 / 3 * P * 0.125);
+check('mirror', ellipsoid(0.1, 0.2, 0.1).at(0.3, 0, 0).mirrorX(), 2 * 4 / 3 * P * 0.002, 0.03);
+const m = normals(surfaceNets(sphere(0.5), { res: 0.03 }), sphere(0.5), 0.01); for (let i = 0; i < m.p.length; i += 3) assert.ok((m.n[i] * m.p[i] + m.n[i + 1] * m.p[i + 1] + m.n[i + 2] * m.p[i + 2]) / 0.5 > 0.999, 'normals point out');
+assert.equal(noise3(1.2, 3.4, 5.6, 7), noise3(1.2, 3.4, 5.6, 7)); console.log('ok normals, noise');

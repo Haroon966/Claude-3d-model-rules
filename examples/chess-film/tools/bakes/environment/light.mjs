@@ -1,0 +1,83 @@
+#!/usr/bin/env node
+// Bakes the workshop's light: node tools/bakes/environment/light.mjs [--jobs=4] [--fast] [--only=high|low|table]
+//   assets/environment/light-high.bin, light-low.bin   one RGBA8 per vertex: sqrt(irradiance / LIT_SCALE)
+//   assets/environment/table-vis.png                   R lamp visibility, G window light relative to the live directional
+//   assets/environment/table-lit.png                   bounce and small lights on the bench top
+// Direct light from the lamp, the window, the fire and the candles, plus two diffuse bounces. Seeded, so repeatable.
+// Run it again whenever geometry or lights in src/environment/ change: the page ignores a file whose vertex count differs.
+import './three-hook.mjs';
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { writeFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
+import { trace, hit, buildBVH } from './tracer.mjs';
+
+const arg = Object.fromEntries(process.argv.slice(2).map((a) => a.replace(/^--/, '').split('='))), fast = 'fast' in arg, OUT = new URL('../../../assets/environment/', import.meta.url);
+const rnd = (a, b) => { let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35); h = Math.imul(h ^ (h >>> 13), 0x27d4eb2f); h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); return ((h ^ (h >>> 12)) >>> 0) / 4294967296; };
+
+const PAGE_FLOOR = [0.62, 0.45, 0.3];
+const AMBIENT = [0.075, 0.066, 0.064]; // stands in for the third bounce onwards
+
+if (isMainThread) {
+  const THREE = await import('three'), { buildSet, LIGHTS, WINDOW, TABLE } = await import('../../../src/environment/layout.js'), { MATERIALS } = await import('../../../src/materials.js'), { KEYS } = await import('../../../src/environment/keys.js'), { LIT_SCALE } = await import('../../../src/environment/set-material.js');
+  const lin = (h) => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; }, shared = (A, src) => { const a = new A(new SharedArrayBuffer(src.length * A.BYTES_PER_ELEMENT)); a.set(src); return a; }, jobs = +(arg.jobs ?? 4);
+  for (const level of ['high', 'low']) {
+    const doTable = level === 'high' && (!arg.only || arg.only !== 'low'), doVerts = !arg.only || arg.only === level; if (!doTable && !doVerts) continue;
+    const t0 = Date.now(), { geometries, points } = buildSet({ low: level === 'low' }), keys = Object.keys(geometries); let nv = 0; const parts = keys.map((k) => { const g = geometries[k], o = { k, g, at: nv, n: g.attributes.position.count }; nv += o.n; return o; });
+    const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), A = new Float32Array(nv * 3), I = [], all = [];
+    for (const { k, g, at, n } of parts) {
+      P.set(g.attributes.position.array, at * 3); const def = { ...MATERIALS[KEYS[k].name], ...KEYS[k] }, c = lin(def.color), c2 = lin(def.color2 ?? def.color), t = g.attributes.gTint.array, q = (def.ringMix ?? 0) * 0.45, metal = def.metal ? 0.6 : 1, no = g.attributes.normal, occ = g.userData.occlude, see = !KEYS[k].noShadow;
+      for (let v = 0; v < n; v++) { N[(at + v) * 3] = no.getX(v); N[(at + v) * 3 + 1] = no.getY(v); N[(at + v) * 3 + 2] = no.getZ(v); for (let j = 0; j < 3; j++) A[(at + v) * 3 + j] = Math.min(0.9, (c[j] * (1 - q) + c2[j] * q) * t[v * 4 + j] / 127.5 * metal); }
+      const ix = g.index.array; for (let j = 0; j < ix.length; j += 3) { const f = [ix[j] + at, ix[j + 1] + at, ix[j + 2] + at]; all.push(...f); if (see && occ[ix[j]]) I.push(...f); }
+    }
+    // sample a little inside the surrounding faces, so an edge that touches another part is not judged from inside it
+    const S = new Float32Array(nv * 3), cnt = new Uint16Array(nv); for (let j = 0; j < all.length; j += 3) { const [a, b, c] = [all[j], all[j + 1], all[j + 2]]; for (let x = 0; x < 3; x++) { const m = (P[a * 3 + x] + P[b * 3 + x] + P[c * 3 + x]) / 3; for (const v of [a, b, c]) S[v * 3 + x] += Math.max(-0.35, Math.min(0.35, (m - P[v * 3 + x]) * 0.14)); } cnt[a]++; cnt[b]++; cnt[c]++; }
+    for (let v = 0; v < nv; v++) for (let x = 0; x < 3; x++) S[v * 3 + x] = P[v * 3 + x] + S[v * 3 + x] / Math.max(1, cnt[v]) + N[v * 3 + x] * 0.012;
+    { let flat = 0; for (let v = 0; v < nv; v++) if (!(Math.hypot(N[v * 3], N[v * 3 + 1], N[v * 3 + 2]) > 0.5)) { N.set([0, 1, 0], v * 3); flat++; } if (flat) console.log(`  ${level}: ${flat} vertices without a normal, treated as facing up`); } // one of these would spread NaN, drawn black, through the bounces
+    const bvh = buildBVH(P, I); for (const k of ['nodes', 'info', 'order', 'T']) bvh[k] = shared(bvh[k].constructor, bvh[k]);
+    const light = { lamp: { ...LIGHTS.lamp, rgb: lin(LIGHTS.lamp.color).map((x) => x * LIGHTS.lamp.power) }, sky: lin(LIGHTS.sky.color).map((x) => x * LIGHTS.sky.radiance), win: WINDOW, dir: LIGHTS.window.dir, dirE: LIGHTS.window.power, points: points.map((p) => ({ ...p, rgb: lin(p.color).map((x) => x * p.power) })) };
+    const TW = fast ? 200 : 640, TH = Math.round(TW * TABLE.d / TABLE.w), LW = 240, LH = 152, data = { S: shared(Float32Array, S), N: shared(Float32Array, N), A: shared(Float32Array, A), I: shared(Uint32Array, I), bvh, light, E0: shared(Float32Array, new Float32Array(nv * 3)), E1: shared(Float32Array, new Float32Array(nv * 3)), E2: shared(Float32Array, new Float32Array(nv * 3)), bad: shared(Uint8Array, new Uint8Array(nv)), vis: shared(Float32Array, new Float32Array(TW * TH * 3)), tlit: shared(Float32Array, new Float32Array(LW * LH * 3)), TW, TH, LW, LH, table: TABLE, next: shared(Int32Array, [0]), fast };
+    const ws = Array.from({ length: jobs }, () => new Worker(new URL(import.meta.url), { workerData: data, argv: process.argv.slice(2) }));
+    const phase = async (name, total) => { Atomics.store(data.next, 0, 0); const t = Date.now(); await Promise.all(ws.map((w) => new Promise((r, j) => { w.once('message', r); w.once('error', j); w.postMessage({ name, total }); }))); console.log(`  ${level} ${name}: ${((Date.now() - t) / 1000).toFixed(1)} s`); };
+    // Interpolate over vertices that sit inside other parts, then even out sampling noise. Neighbours share faces or position.
+    const nb = Array.from({ length: nv }, () => new Set()); for (let j = 0; j < all.length; j += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { nb[all[j + a]].add(all[j + b]); nb[all[j + b]].add(all[j + a]); }
+    const weld = new Map(), dot = (a, b) => N[a * 3] * N[b * 3] + N[a * 3 + 1] * N[b * 3 + 1] + N[a * 3 + 2] * N[b * 3 + 2]; for (let v = 0; v < nv; v++) { const k = `${Math.round(P[v * 3] * 200)},${Math.round(P[v * 3 + 1] * 200)},${Math.round(P[v * 3 + 2] * 200)}`; if (!weld.has(k)) weld.set(k, []); weld.get(k).push(v); }
+    const heal = (E, blur) => { const bad = Uint8Array.from(data.bad); for (let it = 0; it < 12; it++) { const fix = []; for (let v = 0; v < nv; v++) if (bad[v]) { let s = [0, 0, 0], w = 0; for (const q of nb[v]) if (!bad[q]) { const k = Math.max(0.05, dot(v, q)); w += k; for (let x = 0; x < 3; x++) s[x] += E[q * 3 + x] * k; } if (w) fix.push([v, s.map((x) => x / w)]); } if (!fix.length) break; for (const [v, s] of fix) { E.set(s, v * 3); bad[v] = 0; } }
+      for (let it = 0; it < blur; it++) { const F = Float32Array.from(E); for (let v = 0; v < nv; v++) { let s = [0, 0, 0], w = 0; for (const q of nb[v]) { const k = Math.max(0, dot(v, q)) ** 8; w += k; for (let x = 0; x < 3; x++) s[x] += F[q * 3 + x] * k; } if (w) for (let x = 0; x < 3; x++) E[v * 3 + x] = F[v * 3 + x] * 0.55 + s[x] / w * 0.45; } }
+      for (const l of weld.values()) if (l.length > 1) { const F = l.map((v) => [E[v * 3], E[v * 3 + 1], E[v * 3 + 2]]); l.forEach((v) => { let s = [0, 0, 0], w = 0; l.forEach((q, j) => { if (dot(v, q) > 0.8) { w++; for (let x = 0; x < 3; x++) s[x] += F[j][x]; } }); E.set(s.map((x) => x / w), v * 3); }); } };
+    await phase('direct', nv); await phase('bounce1', nv); heal(data.E0, 0); heal(data.E1, 2); await phase('bounce2', nv); heal(data.E2, 3);
+    // light passes through a sheet of paper: the open book never goes black in its fold
+    const onBench = new Uint8Array(nv), sums = [0, 0, 0, 0]; for (const { k, at, n } of parts) if (k === 'pages' || k === 'parchment') for (let v = at; v < at + n; v++) if (Math.abs(P[v * 3]) < TABLE.w / 2 && Math.abs(P[v * 3 + 2]) < TABLE.d / 2 && P[v * 3 + 1] > TABLE.top && P[v * 3] > 5) { onBench[v] = 1; sums[3]++; for (let x = 0; x < 3; x++) sums[x] += data.E0[v * 3 + x] + data.E1[v * 3 + x] + data.E2[v * 3 + x]; } console.log('  mean light on paper', sums.slice(0, 3).map((q) => (q / sums[3]).toFixed(2)).join(' '));
+    if (doVerts) { const out = Buffer.alloc(8 + nv * 4); out.write('VCL1', 0); out.writeUInt32LE(nv, 4); for (let v = 0; v < nv; v++) { for (let x = 0; x < 3; x++) out[8 + v * 4 + x] = Math.min(255, Math.round(Math.sqrt((Math.hypot(data.E0[v * 3 + x] + data.E1[v * 3 + x] + data.E2[v * 3 + x], onBench[v] ? PAGE_FLOOR[x] : 0) + AMBIENT[x]) / LIT_SCALE) * 255)); out[8 + v * 4 + 3] = 255; } writeFileSync(new URL(`light-${level}.bin`, OUT), out); }
+    if (doTable) { for (let v = 0; v < nv * 3; v++) data.E1[v] += data.E2[v]; await phase('tablevis', TH); await phase('tablelit', LH); const px = (src, w, h, f) => { const b = Buffer.alloc(w * h * 3); for (let k = 0; k < w * h * 3; k++) b[k] = Math.max(0, Math.min(255, Math.round(f(src[k], k % 3) * 255))); return b; }; writeFileSync(new URL('table-vis.png', OUT), png(px(data.vis, TW, TH, (x) => x), TW, TH)); writeFileSync(new URL('table-lit.png', OUT), png(px(data.tlit, LW, LH, (x) => Math.sqrt((x + AMBIENT[1]) / LIT_SCALE)), LW, LH)); { let m = 0, c = 0; for (let j = 0; j < TH; j++) for (let i = 0; i < TW; i++) if (i < TW * 0.33 && i > TW * 0.2) { m = Math.max(m, data.vis[(j * TW + i) * 3 + 1] * 2); c++; } console.log("  window light left of the board against the live directional (1 is equal):", m.toFixed(2)); } }
+    ws.forEach((w) => w.terminate()); console.log(`${level}: ${nv} vertices, ${I.length / 3} occluder triangles, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  }
+} else {
+  const { S, N, A, I, bvh, light, E0, E1, E2, bad, vis, tlit, TW, TH, LW, LH, table, next, fast: F } = workerData, W = light.win, e = [0, 0, 0];
+  const WX = W.x - W.reveal - 0.4, AREA = (W.y1 - W.y0) * (W.z1 - W.z0), H = [4.75, 0.5, 4.75], spotDir = [0, 1, 2].map((k) => light.lamp.at[k] - light.lamp.target[k]), sl = Math.hypot(...spotDir), cosO = Math.cos(light.lamp.angle), cosI = Math.cos(light.lamp.angle * (1 - light.lamp.penumbra));
+  const board = (ox, oy, oz, dx, dy, dz) => { let lo = 1e-3, hi = 1e9; for (const [o, d, a, b] of [[ox, dx, -4.75, 4.75], [oy, dy, -0.42, 0], [oz, dz, -4.75, 4.75]]) { if (Math.abs(d) < 1e-9) { if (o < a || o > b) return 1e9; continue; } const x = (a - o) / d, y = (b - o) / d; lo = Math.max(lo, Math.min(x, y)); hi = Math.min(hi, Math.max(x, y)); } return lo < hi ? lo : 1e9; };
+  /** Fraction-weighted irradiance of a small ball light. */
+  const ball = (id, L, x, y, z, nx, ny, nz, n, spot, add) => { let seen = 0; const cx = L.at[0], cy = L.at[1], cz = L.at[2]; for (let k = 0; k < n; k++) { const u = 1 - 2 * (k + 0.5) / n, a = k * 2.39996 + rnd(id, k) * 0.6, r = Math.sqrt(1 - u * u) * L.radius, dx = cx + Math.cos(a) * r - x, dy = cy + u * L.radius - y, dz = cz + Math.sin(a) * r - z, d = Math.hypot(dx, dy, dz), c = (dx * nx + dy * ny + dz * nz) / d; if (c <= 0) continue; if (!trace(bvh, x, y, z, dx / d, dy / d, dz / d, d - 0.05, true)) seen += c / (d * d); }
+    seen /= n; if (seen && spot) { const dx = cx - x, dy = cy - y, dz = cz - z, d = Math.hypot(dx, dy, dz), c = (dx * spotDir[0] + dy * spotDir[1] + dz * spotDir[2]) / d / sl, t = Math.max(0, Math.min(1, (c - cosO) / (cosI - cosO))); seen *= t * t * (3 - 2 * t); } for (let k = 0; k < 3; k++) add[k] += L.rgb[k] * seen; return seen; };
+  const sky = (id, x, y, z, nx, ny, nz, n, add, withBoard) => { let s = 0; const m = Math.round(Math.sqrt(n)); for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) { const dx = WX - x, dy = W.y0 + (W.y1 - W.y0) * (i + rnd(id, i * 37 + j)) / m - y, dz = W.z0 + (W.z1 - W.z0) * (j + rnd(id, 991 + i + j * 53)) / m - z, d = Math.hypot(dx, dy, dz), c = (dx * nx + dy * ny + dz * nz) / d; if (c <= 0 || dx > -0.05) continue; if (withBoard && board(x, y, z, dx / d, dy / d, dz / d) < d) continue; if (!trace(bvh, x, y, z, dx / d, dy / d, dz / d, d, true)) s += c * (-dx / d) / Math.max(4, d * d); } s *= AREA / (m * m); if (add) for (let k = 0; k < 3; k++) add[k] += light.sky[k] * s; return s; };
+  const gather = (id, x, y, z, nx, ny, nz, n, Es, add) => { // cosine-weighted hemisphere
+    const sx = Math.abs(nx) < 0.8 ? 1 : 0, tx0 = sx ? 0 : -nz, ty0 = sx ? nz : 0, tz0 = sx ? -ny : nx, tl = Math.hypot(tx0, ty0, tz0), tx = tx0 / tl, ty = ty0 / tl, tz = tz0 / tl, bx = ny * tz - nz * ty, by = nz * tx - nx * tz, bz = nx * ty - ny * tx, rot = rnd(id, 5) * 6.283; let back = 0;
+    for (let k = 0; k < n; k++) { const u = (k + 0.5) / n, r = Math.sqrt(u), a = k * 2.39996 + rot, c = Math.sqrt(1 - u), p = r * Math.cos(a), q = r * Math.sin(a), dx = tx * p + bx * q + nx * c, dy = ty * p + by * q + ny * c, dz = tz * p + bz * q + nz * c, tb = board(x, y, z, dx, dy, dz), h = trace(bvh, x, y, z, dx, dy, dz, 200);
+      if (tb < (h ? hit.t : 200)) { add[0] += 0.42; add[1] += 0.3; add[2] += 0.22; continue; } if (!h) continue; if (hit.back) { if (hit.t < 1.5) back++; continue; } const f = hit.tri * 3, w = 1 - hit.u - hit.v; for (const [v, m] of [[I[f], w], [I[f + 1], hit.u], [I[f + 2], hit.v]]) for (let j = 0; j < 3; j++) { let E = 0; for (const q2 of Es) E += q2[v * 3 + j]; add[j] += E * A[v * 3 + j] * m; } }
+    return back / n; };
+  const BENCH = table.top + 0.012; // just above the end boards, which stand 0.006 proud
+  const PH = {
+    direct(v) { const k = v * 3, x = S[k], y = S[k + 1], z = S[k + 2], a = N[k], b = N[k + 1], c = N[k + 2]; e.fill(0); ball(v, light.lamp, x, y, z, a, b, c, F ? 2 : 6, true, e); sky(v, x, y, z, a, b, c, F ? 4 : 25, e, true); for (const p of light.points) ball(v, p, x, y, z, a, b, c, F ? 1 : 4, false, e); E0.set(e, k); },
+    bounce(v, n, Es, Eo, mark) { const k = v * 3; e.fill(0); const q = gather(v, S[k], S[k + 1], S[k + 2], N[k], N[k + 1], N[k + 2], n, Es, e); if (mark && q > 0.3) bad[v] = 1; Eo.set(e.map((x) => x / n), k); },
+    bounce1(v) { PH.bounce(v, F ? 24 : 128, [E0], E1, true); }, bounce2(v) { PH.bounce(v, F ? 16 : 64, [E1], E2, false); },
+    tablevis(j) { const y = BENCH, z = ((j + 0.5) / TH - 0.5) * table.d, L = light.lamp; for (let i = 0; i < TW; i++) { const x = ((i + 0.5) / TW - 0.5) * table.w, id = j * TW + i, sp = ball(id, { ...L, rgb: [0, 0, 0] }, x, y, z, 0, 1, 0, F ? 5 : 16, false, e), dx = L.at[0] - x, dy = L.at[1] - y, dz = L.at[2] - z, d2 = dx * dx + dy * dy + dz * dz, open = dy / Math.sqrt(d2) / d2, w = sky(id, x, y, z, 0, 1, 0, F ? 9 : 36, null, true), dl = Math.hypot(...light.dir); vis[id * 3] = sp / open; vis[id * 3 + 1] = w * light.sky[2] / (light.dirE * light.dir[1] / dl) * 0.5; } },
+    tablelit(j) { const y = BENCH, z = ((j + 0.5) / LH - 0.5) * table.d; for (let i = 0; i < LW; i++) { const x = ((i + 0.5) / LW - 0.5) * table.w, id = j * LW + i, g = [0, 0, 0]; gather(id, x, y, z, 0, 1, 0, F ? 48 : 256, [E0, E1], g); for (let k = 0; k < 3; k++) g[k] /= F ? 48 : 256; for (const p of light.points) ball(id, p, x, y, z, 0, 1, 0, 9, false, g); tlit.set(g, id * 3); } },
+  };
+  parentPort.on('message', ({ name, total }) => { const step = name.startsWith('table') ? 1 : 512; for (;;) { const a = Atomics.add(next, 0, step); if (a >= total) break; for (let v = a; v < Math.min(total, a + step); v++) PH[name](v); } parentPort.postMessage('done'); });
+}
+
+/** Minimal RGB PNG writer with the best of two line filters. */
+function png(rgb, w, h) {
+  const T = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; }), crc = (b) => { let c = 0xffffffff; for (const x of b) c = T[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }, chunk = (t, d) => { const b = Buffer.concat([Buffer.from(t), d]), l = Buffer.alloc(4), c = Buffer.alloc(4); l.writeUInt32BE(d.length); c.writeUInt32BE(crc(b)); return Buffer.concat([l, b, c]); };
+  const raw = Buffer.alloc((w * 3 + 1) * h); for (let y = 0; y < h; y++) { const o = y * (w * 3 + 1); raw[o] = y ? 2 : 1; for (let x = 0; x < w * 3; x++) raw[o + 1 + x] = rgb[y * w * 3 + x] - (y ? rgb[(y - 1) * w * 3 + x] : x >= 3 ? rgb[x - 3] : 0); }
+  const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = 2; return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0))]);
+}
